@@ -139,7 +139,10 @@ class EasywaveCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Mark offline and push updated data to listeners immediately."""
         if self.is_offline:
             return
-        _LOGGER.warning("Lost connection to RX11, entering offline mode")
+        _LOGGER.warning(
+            "[port=%s] Lost connection to RX11, entering offline mode",
+            self.transceiver.device_path,
+        )
         self.is_offline = True
         self._stop_telegram_listener()
         self._cancel_device_state_queries()
@@ -184,7 +187,10 @@ class EasywaveCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # (disconnect callback handles immediate detection,
             # this is a safety net for edge cases)
             if not self.transceiver.is_connected:
-                _LOGGER.warning("Connection lost, entering offline mode")
+                _LOGGER.warning(
+                    "[port=%s] Connection lost, entering offline mode",
+                    self.transceiver.device_path,
+                )
                 self.is_offline = True
                 self._stop_telegram_listener()
                 self._cancel_device_state_queries()

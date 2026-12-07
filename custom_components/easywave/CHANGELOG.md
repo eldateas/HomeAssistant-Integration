@@ -1,5 +1,14 @@
 # Easywave Integration Changelog
 
+## 0.8.4 — Dead RX11 link no longer stalls Home Assistant
+
+### Fixed
+- Requires `easywave-home-control==0.4.5`. A disconnect while the health check
+  is still in flight no longer waits on the dead port. Home Assistant stays
+  responsive and the RX11 goes offline.
+- Disconnect warnings name the port, for example
+  `[port=…] Lost connection to RX11, entering offline mode`.
+
 ## 0.8.3 — Health check no longer freezes Home Assistant
 
 ### Fixed
