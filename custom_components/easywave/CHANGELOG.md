@@ -8,6 +8,16 @@
   responsive and the RX11 goes offline.
 - Disconnect warnings name the port, for example
   `[port=…] Lost connection to RX11, entering offline mode`.
+- Device lookups use `async_get_device_by_identifier` with the config entry id.
+  Device triggers read `config_entry_id`. The deprecated `async_get_device` and
+  `config_entries` warnings stop. Behavior stays the same through Home Assistant
+  2027.8.
+
+### Changed
+- The Marketplace can list Easywave under wireless protocols, with connectivity
+  `rf` and `serial`.
+- Installation steps in the repository README stay on GitHub and are left out
+  of the Marketplace page.
 
 ## 0.8.3 — Health check no longer freezes Home Assistant
 

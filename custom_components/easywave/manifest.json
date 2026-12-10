@@ -1,8 +1,10 @@
 {
   "domain": "easywave",
   "name": "Easywave",
+  "categories": ["hubs_protocols.wireless_protocols"],
   "codeowners": ["@eldateas"],
   "config_flow": true,
+  "connectivity": ["rf", "serial"],
   "dependencies": ["usb"],
   "documentation": "https://github.com/eldateas/HomeAssistant-Integration/tree/prod/custom_components/easywave/docs/index.md",
   "integration_type": "hub",

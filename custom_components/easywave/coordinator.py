@@ -778,8 +778,8 @@ class EasywaveCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     ) -> None:
         """Fire a homeassistant event for device automations."""
         device_registry = dr.async_get(self.hass)
-        device_entry = device_registry.async_get_device(
-            identifiers={(DOMAIN, easywave_device_id)}
+        device_entry = device_registry.async_get_device_by_identifier(
+            (DOMAIN, easywave_device_id), self.config_entry.entry_id
         )
         if device_entry is None:
             return

@@ -86,10 +86,14 @@ def _pop_pending_area(hass: HomeAssistant, device_id: str) -> str | None:
     return area_id if isinstance(area_id, str) and area_id else None
 
 
-def _finalize_device_registry(hass: HomeAssistant, device_id: str) -> None:
+def _finalize_device_registry(
+    hass: HomeAssistant, device_id: str, config_entry_id: str
+) -> None:
     """Clear manufacturer and apply a one-shot pending area from the learn flow."""
     device_registry = dr.async_get(hass)
-    device = device_registry.async_get_device(identifiers={(DOMAIN, device_id)})
+    device = device_registry.async_get_device_by_identifier(
+        (DOMAIN, device_id), config_entry_id
+    )
     if device is None:
         return
 
@@ -146,7 +150,9 @@ class EasywaveTransmitterEntity(Entity):
         """Subscribe to coordinator updates and register for telegram dispatch."""
         self._attr_device_info = self._build_device_info(_hass_language(self.hass))
         await super().async_added_to_hass()
-        _finalize_device_registry(self.hass, self._device_id)
+        _finalize_device_registry(
+            self.hass, self._device_id, self._entry.entry_id
+        )
         self.async_on_remove(
             self._coordinator.async_add_listener(self.async_write_ha_state)
         )
@@ -218,7 +224,9 @@ class EasywaveNeoSensorEntity(Entity):
         """Subscribe to coordinator updates and register for telegram dispatch."""
         self._attr_device_info = self._build_device_info(_hass_language(self.hass))
         await super().async_added_to_hass()
-        _finalize_device_registry(self.hass, self._device_id)
+        _finalize_device_registry(
+            self.hass, self._device_id, self._entry.entry_id
+        )
         self.async_on_remove(
             self._coordinator.async_add_listener(self.async_write_ha_state)
         )
@@ -284,7 +292,9 @@ class EasywaveReceiverEntity(Entity):
         """Subscribe to coordinator updates."""
         self._attr_device_info = self._build_device_info(_hass_language(self.hass))
         await super().async_added_to_hass()
-        _finalize_device_registry(self.hass, self._device_id)
+        _finalize_device_registry(
+            self.hass, self._device_id, self._entry.entry_id
+        )
         self.async_on_remove(
             self._coordinator.async_add_listener(self.async_write_ha_state)
         )
@@ -387,7 +397,9 @@ class EasywaveNeoActuatorEntity(Entity):
         """Subscribe to coordinator updates and register for EWB dispatch."""
         self._attr_device_info = self._build_device_info(_hass_language(self.hass))
         await super().async_added_to_hass()
-        _finalize_device_registry(self.hass, self._device_id)
+        _finalize_device_registry(
+            self.hass, self._device_id, self._entry.entry_id
+        )
         self.async_on_remove(
             self._coordinator.async_add_listener(self.async_write_ha_state)
         )

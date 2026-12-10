@@ -84,28 +84,34 @@ def _subentry_data(entry: ConfigEntry, easywave_id: str) -> dict[str, Any] | Non
     return get_device_data(entry, easywave_id)
 
 
+def _easywave_entry_for_device(
+    hass: HomeAssistant, device: dr.DeviceEntry
+) -> ConfigEntry | None:
+    """Return the Easywave config entry that owns this device."""
+    entry_id = device.config_entry_id
+    if entry_id is None:
+        return None
+    entry = hass.config_entries.async_get_entry(entry_id)
+    if entry is not None and entry.domain == DOMAIN:
+        return entry
+    return None
+
+
 def _find_easywave_config_entry(
     hass: HomeAssistant,
     device: dr.DeviceEntry,
     easywave_id: str,
 ) -> ConfigEntry | None:
     """Return the Easywave config entry linked to a device."""
+    if (entry := _easywave_entry_for_device(hass, device)) is not None:
+        return entry
+
     device_registry = dr.async_get(hass)
-
-    for entry_id in device.config_entries:
-        if (entry := hass.config_entries.async_get_entry(entry_id)) and (
-            entry.domain == DOMAIN
-        ):
-            return entry
-
     if device.via_device_id and (
         via_device := device_registry.async_get(device.via_device_id)
     ):
-        for entry_id in via_device.config_entries:
-            if (entry := hass.config_entries.async_get_entry(entry_id)) and (
-                entry.domain == DOMAIN
-            ):
-                return entry
+        if (entry := _easywave_entry_for_device(hass, via_device)) is not None:
+            return entry
 
     for entry in hass.config_entries.async_loaded_entries(DOMAIN):
         if easywave_id == entry.entry_id:

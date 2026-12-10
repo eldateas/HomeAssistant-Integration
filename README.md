@@ -17,6 +17,7 @@ Custom integration for ELDAT Easywave and EWneo devices in Home Assistant via th
 | **Hardware** | Home Assistant Green, Yellow, or other Linux-based host |
 | **RX11 USB Transceiver** | VID: 0x155A, PID: 0x1014 |
 
+<!-- ha-marketplace:exclude-start -->
 ## Installation
 
 ### Marketplace (recommended)
@@ -32,6 +33,7 @@ Home Assistant includes the Marketplace under **Settings → Marketplace**.
 ### Manual Installation
 
 Copy the `custom_components/easywave` folder to your Home Assistant `config/custom_components/` directory and restart Home Assistant.
+<!-- ha-marketplace:exclude-end -->
 
 ## Configuration
 
