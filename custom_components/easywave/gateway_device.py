@@ -10,6 +10,8 @@ from .const import (
     CONF_USB_PRODUCT,
     CONF_USB_SERIAL_NUMBER,
     DOMAIN,
+    UNKNOWN_USB_SERIAL,
+    normalized_usb_serial,
 )
 from .transceiver import RX11Transceiver
 
@@ -26,16 +28,19 @@ def update_gateway_device(
 
     Returns the device registry id so child devices can set ``via_device_id``.
     """
-    serial_number = transceiver.usb_serial_number
-    if not isinstance(serial_number, str):
-        serial_number = entry.data.get(CONF_USB_SERIAL_NUMBER)
+    raw_serial = transceiver.usb_serial_number
+    if not isinstance(raw_serial, str):
+        raw_serial = entry.data.get(CONF_USB_SERIAL_NUMBER)
+    serial_number = normalized_usb_serial(
+        raw_serial if isinstance(raw_serial, str) else None
+    )
 
     hw_version = transceiver.hw_version
-    if not isinstance(hw_version, str):
+    if not isinstance(hw_version, str) or hw_version == UNKNOWN_USB_SERIAL:
         hw_version = None
 
     sw_version = transceiver.fw_version
-    if not isinstance(sw_version, str):
+    if not isinstance(sw_version, str) or sw_version == UNKNOWN_USB_SERIAL:
         sw_version = None
 
     device_registry = dr.async_get(hass)

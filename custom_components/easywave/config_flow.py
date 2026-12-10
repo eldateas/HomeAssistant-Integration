@@ -88,20 +88,32 @@ class EasywaveConfigFlow(ConfigFlow, domain=DOMAIN):
         """Abort when the transceiver frequency is not allowed in the user's country."""
         frequency = get_frequency_for_pid(pid)
         country = self.hass.config.country
-        if frequency and not is_country_allowed_for_frequency(frequency, country):
+        if not frequency or is_country_allowed_for_frequency(frequency, country):
+            return None
+        if country is None:
             return self.async_abort(
-                reason="frequency_not_permitted",
-                description_placeholders={
-                    "frequency": frequency,
-                    "country": country or "unknown",
-                },
+                reason="country_not_configured",
+                description_placeholders={"frequency": frequency},
             )
-        return None
+        return self.async_abort(
+            reason="frequency_not_permitted",
+            description_placeholders={
+                "frequency": frequency,
+                "country": country,
+            },
+        )
 
-    async def _async_validate_device_connection(self, device_path: str) -> bool:
-        """Verify that an RX11 transceiver is reachable on the given port."""
+    async def _async_validate_device_connection(
+        self, device_path: str, usb_serial: str | None = None
+    ) -> bool:
+        """Verify that the selected RX11 is still the stick on this port."""
         transceiver = RX11Transceiver(
-            self.hass, device_path=device_path, allow_replacement=False
+            self.hass,
+            {
+                CONF_DEVICE_PATH: device_path,
+                CONF_USB_SERIAL_NUMBER: usb_serial,
+            },
+            allow_replacement=False,
         )
         try:
             connected = await transceiver.connect()
@@ -218,7 +230,9 @@ class EasywaveConfigFlow(ConfigFlow, domain=DOMAIN):
 
         if user_input is not None:
             d = self._device
-            if not await self._async_validate_device_connection(d["device"]):
+            if not await self._async_validate_device_connection(
+                d["device"], d.get("serial_number")
+            ):
                 return self.async_show_form(
                     step_id="confirm",
                     data_schema=vol.Schema({}),

@@ -17,9 +17,7 @@
   "usb": [
     {
       "vid": "155A",
-      "pid": "1014",
-      "manufacturer": "eldat*",
-      "description": "*rx11*"
+      "pid": "1014"
     }
   ],
   "version": "0.8.4"

@@ -102,7 +102,7 @@ FREQUENCY_ALLOWED_COUNTRIES: Final = {
 def is_country_allowed_for_frequency(frequency: str, country_code: str | None) -> bool:
     """Check whether a country is permitted to operate on the given frequency."""
     if country_code is None:
-        return True
+        return False
 
     allowed = FREQUENCY_ALLOWED_COUNTRIES.get(frequency)
     if allowed is None:
@@ -226,15 +226,6 @@ RECEIVER_KIND_COVER_2BUTTON: Final = "cover_2button"
 RECEIVER_KIND_MOTOR_3BUTTON: Final = "motor_3button"
 RECEIVER_KIND_HEATING_COOLING: Final = "heating_cooling"
 RECEIVER_KIND_UNIVERSAL_4BUTTON: Final = "universal_4button"
-
-RECEIVER_KINDS: Final = (
-    RECEIVER_KIND_IMPULSE,
-    RECEIVER_KIND_SWITCH_2BUTTON,
-    RECEIVER_KIND_COVER_2BUTTON,
-    RECEIVER_KIND_MOTOR_3BUTTON,
-    RECEIVER_KIND_HEATING_COOLING,
-    RECEIVER_KIND_UNIVERSAL_4BUTTON,
-)
 
 # EWneo device type codes (match easywave_home_control.DeviceType)
 DEVICE_TYPE_CODE_SWITCH: Final = 0x03

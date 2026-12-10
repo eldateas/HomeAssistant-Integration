@@ -32,7 +32,7 @@ def create_transmitter_entities(
         EasywaveTransmitterBatteryBinarySensor,
         EasywaveTransmitterCoverStateBinarySensor,
     )
-    from .sensor import (
+    from .sensor_state import (
         EasywaveTransmitterButtonEnumSensor,
         EasywaveTransmitterLastButtonSensor,
         EasywaveTransmitterStateSensor,

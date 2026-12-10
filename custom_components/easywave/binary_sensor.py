@@ -2,7 +2,12 @@
 
 from typing import Any, override
 
-from easywave_home_control.codec import ButtonPushEvent, SensorMeasurementPayload
+from easywave_home_control.codec import (
+    BATTERY_LOW,
+    BATTERY_OK,
+    ButtonPushEvent,
+    SensorMeasurementPayload,
+)
 
 from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
@@ -20,8 +25,6 @@ from .const import (
     CONF_ENTRY_TYPE,
     ENTRY_TYPE_NEO_SENSOR,
     ENTRY_TYPE_TRANSMITTER,
-    EVENT_TYPE_BATTERY_LOW,
-    EVENT_TYPE_BATTERY_NORMAL,
     EVENT_TYPE_CLOSED,
     EVENT_TYPE_OPENED,
     EasywaveTransmitterFeature,
@@ -129,19 +132,17 @@ class _BatteryWarningBinarySensor(RestoreEntity, BinarySensorEntity):
 
     Home Assistant draws that icon only for device class ``battery``.
     The entity is diagnostic, so it is grouped with the other diagnostic
-    entities. On means the battery is low. Clearing it takes two readings
-    that are not low.
+    entities. On means the battery is low. The coordinator clears it after
+    two readings that are not low and fires the automation events.
     """
 
     _attr_device_class = BinarySensorDeviceClass.BATTERY
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_translation_key = "battery_warning"
 
-    _CLEAR_THRESHOLD = 2
-
     @override
     async def async_added_to_hass(self) -> None:
-        """Restore the last on/off state before the first write."""
+        """Restore the last on/off state and seed the coordinator from it."""
         if (last := await self.async_get_last_state()) is not None and last.state in (
             "on",
             "off",
@@ -149,30 +150,22 @@ class _BatteryWarningBinarySensor(RestoreEntity, BinarySensorEntity):
             self._attr_is_on = last.state == "on"
         elif self._initial_low is not None:
             self._attr_is_on = self._initial_low
+        if self._attr_is_on is True:
+            self._coordinator.sync_battery_state(self._device_id, BATTERY_LOW)
+        elif self._attr_is_on is False:
+            self._coordinator.sync_battery_state(self._device_id, BATTERY_OK)
         await super().async_added_to_hass()
 
-    def _apply_battery_low(self, is_low: bool) -> None:
-        """Apply a low flag immediately and clear it after two good readings."""
-        if is_low:
-            self._ok_streak = 0
-            if self._attr_is_on is True:
-                return
-            self._attr_is_on = True
-            self.async_write_ha_state()
-            self._coordinator.fire_device_event(
-                self._device_id, EVENT_TYPE_BATTERY_LOW, subtype="low"
-            )
+    def _mirror_battery_state(self) -> None:
+        """Copy the coordinator battery state onto this entity."""
+        state = self._coordinator.battery_state(self._device_id)
+        if state is None:
             return
-        if self._attr_is_on is False:
+        is_on = state == BATTERY_LOW
+        if is_on == self._attr_is_on:
             return
-        self._ok_streak += 1
-        if self._ok_streak >= self._CLEAR_THRESHOLD:
-            self._attr_is_on = False
-            self._ok_streak = 0
-            self.async_write_ha_state()
-            self._coordinator.fire_device_event(
-                self._device_id, EVENT_TYPE_BATTERY_NORMAL, subtype="ok"
-            )
+        self._attr_is_on = is_on
+        self.async_write_ha_state()
 
 
 class EasywaveTransmitterBatteryBinarySensor(
@@ -183,7 +176,6 @@ class EasywaveTransmitterBatteryBinarySensor(
     def __init__(self, entry: EasywaveConfigEntry, device: EasywaveDeviceEntry) -> None:
         """Initialize the transmitter battery binary sensor."""
         super().__init__(entry, device, "battery_warning")
-        self._ok_streak = 0
         self._initial_low = consume_battery_seed(
             entry.runtime_data.coordinator.hass, device.device_id
         )
@@ -191,9 +183,12 @@ class EasywaveTransmitterBatteryBinarySensor(
 
     @override
     @callback
-    def handle_battery_status(self, is_low: bool) -> None:
-        """Update from the LOWBAT flag of a PUSH telegram."""
-        self._apply_battery_low(is_low)
+    def handle_battery_status(self, is_low: bool) -> None:  # noqa: ARG002
+        """Mirror the coordinator after a PUSH telegram.
+
+        The coordinator has already applied the low-battery flag.
+        """
+        self._mirror_battery_state()
 
 
 class EasywaveNeoBatteryBinarySensor(EasywaveNeoSensorEntity, _BatteryWarningBinarySensor):
@@ -202,7 +197,6 @@ class EasywaveNeoBatteryBinarySensor(EasywaveNeoSensorEntity, _BatteryWarningBin
     def __init__(self, entry: EasywaveConfigEntry, device: EasywaveDeviceEntry) -> None:
         """Initialize the neo sensor battery binary sensor."""
         super().__init__(entry, device, "battery_warning")
-        self._ok_streak = 0
         self._initial_low = consume_battery_seed(
             entry.runtime_data.coordinator.hass, device.device_id
         )
@@ -211,8 +205,8 @@ class EasywaveNeoBatteryBinarySensor(EasywaveNeoSensorEntity, _BatteryWarningBin
     @override
     @callback
     def handle_telegram(self, event: Any) -> None:
-        """Update from the Table 6 battery flag on a measurement telegram."""
+        """Mirror the coordinator after a measurement telegram."""
         payload = getattr(event, "payload", None)
         if not isinstance(payload, SensorMeasurementPayload) or not payload.has_battery:
             return
-        self._apply_battery_low(payload.battery_is_weak)
+        self._mirror_battery_state()

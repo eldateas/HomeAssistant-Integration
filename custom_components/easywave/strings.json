@@ -1,6 +1,7 @@
 {
   "config": {
     "abort": {
+      "country_not_configured": "Configure your Home Assistant country under Settings → System → General before setting up Easywave. This is required to verify that {frequency} operation is permitted in your region.",
       "frequency_not_permitted": "This device operates on {frequency}, which is not permitted in your configured Home Assistant region ({country}).",
       "no_devices_found": "No serial ports found. Make sure the RX11 USB Transceiver is plugged in and recognized by the system."
     },
@@ -31,6 +32,7 @@
         "already_configured": "Device is already configured",
         "device_added": "The device was added successfully.",
         "device_not_connected": "The RX11 USB Transceiver is not connected.\n\nTo add a new device, the RX11 must be reachable.\nPlease check the USB connection.",
+        "learning_in_progress": "Another learning session is already using the RX11. Wait until it finishes.",
         "index_serial_unavailable": "Could not read the gateway serial for the allocated index.",
         "learning_cancelled": "Learning mode was cancelled.",
         "no_device_learned": "No device was detected.",
@@ -81,8 +83,10 @@
         "already_configured": "Device is already configured",
         "device_added": "The device was added successfully.",
         "device_not_connected": "The RX11 USB Transceiver is not connected.\n\nTo add a new device, the RX11 must be reachable.\nPlease check the USB connection.",
+        "learning_in_progress": "Another learning session is already using the RX11. Wait until it finishes.",
         "learning_cancelled": "Learning mode was cancelled.",
-        "no_device_learned": "No device was detected."
+        "no_device_learned": "No device was detected.",
+        "unsupported_sensor": "This Easywave neo sensor does not report temperature or humidity and cannot be added."
       },
       "entry_type": "",
       "initiate_flow": {
@@ -131,6 +135,7 @@
         "code_send_failed": "Could not send the learn telegram to the receiver. Please try again.",
         "device_added": "The device was added successfully.",
         "device_not_connected": "The RX11 USB Transceiver is not connected.\n\nTo add a new device, the RX11 must be reachable.\nPlease check the USB connection.",
+        "learning_in_progress": "Another learning session is already using the RX11. Wait until it finishes.",
         "index_serial_unavailable": "Could not read the transmitter serial for the allocated index.",
         "no_device_learned": "No device was detected.",
         "no_free_index": "No free RX11 transmitter index is available."
@@ -216,6 +221,7 @@
         "already_configured": "Device is already configured",
         "device_added": "The device was added successfully.",
         "device_not_connected": "The RX11 USB Transceiver is not connected.\n\nTo add a new device, the RX11 must be reachable.\nPlease check the USB connection.",
+        "learning_in_progress": "Another learning session is already using the RX11. Wait until it finishes.",
         "learning_cancelled": "Learning mode was cancelled.",
         "no_device_learned": "No device was detected."
       },
@@ -658,7 +664,19 @@
       }
     }
   },
+  "exceptions": {
+    "country_not_configured": {
+      "message": "Home Assistant country is not configured. Set it under Settings → System → General before enabling Easywave ({frequency})."
+    },
+    "frequency_not_permitted": {
+      "message": "This Easywave hardware operates on {frequency}, which is not permitted in your configured Home Assistant region ({country})."
+    }
+  },
   "issues": {
+    "country_not_configured": {
+      "description": "Easywave hardware on **{frequency}** cannot be enabled until a Home Assistant country is configured, so the integration can verify that the frequency is permitted in your region.\n\nSet your country under **Settings → System → General → Country**, then reload this integration (or restart Home Assistant).",
+      "title": "Easywave: configure Home Assistant country"
+    },
     "devices_migrated": {
       "description": "{count} Easywave device(s) were migrated from the previous JSON storage into config subentries.\n\nEntity unique IDs changed to the CORE-compatible serial-based scheme. Please recreate automations and device triggers.",
       "title": "Easywave devices migrated — recreate automations"

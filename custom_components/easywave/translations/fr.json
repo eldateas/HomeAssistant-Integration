@@ -1,6 +1,7 @@
 {
   "config": {
     "abort": {
+      "country_not_configured": "Définissez le pays de Home Assistant sous Paramètres → Système → Général avant de configurer Easywave. C'est nécessaire pour vérifier que le fonctionnement sur {frequency} est autorisé dans votre région.",
       "frequency_not_permitted": "Cet appareil fonctionne sur {frequency}. Cela n'est pas autorisé dans la région Home Assistant configurée ({country}).",
       "no_devices_found": "Aucun port série trouvé. Vérifiez que la passerelle USB RX11 est branchée et reconnue par le système."
     },
@@ -31,6 +32,7 @@
         "already_configured": "L'appareil est déjà configuré",
         "device_added": "L'appareil a été ajouté.",
         "device_not_connected": "La passerelle USB RX11 n'est pas connectée.\n\nPour ajouter un appareil, le RX11 doit être accessible.\nVeuillez vérifier la connexion USB.",
+        "learning_in_progress": "Un apprentissage utilise déjà le RX11. Attendez qu'il se termine.",
         "index_serial_unavailable": "Impossible de lire le numéro de série de la passerelle pour l'index alloué.",
         "learning_cancelled": "Le mode d'apprentissage a été annulé.",
         "no_device_learned": "Aucun appareil n'a été détecté.",
@@ -81,8 +83,10 @@
         "already_configured": "L'appareil est déjà configuré",
         "device_added": "L'appareil a été ajouté.",
         "device_not_connected": "La passerelle USB RX11 n'est pas connectée.\n\nPour ajouter un appareil, le RX11 doit être accessible.\nVeuillez vérifier la connexion USB.",
+        "learning_in_progress": "Un apprentissage utilise déjà le RX11. Attendez qu'il se termine.",
         "learning_cancelled": "Le mode d'apprentissage a été annulé.",
-        "no_device_learned": "Aucun appareil n'a été détecté."
+        "no_device_learned": "Aucun appareil n'a été détecté.",
+        "unsupported_sensor": "Ce capteur Easywave neo ne signale ni température ni humidité et ne peut pas être ajouté."
       },
       "entry_type": "",
       "initiate_flow": {
@@ -131,6 +135,7 @@
         "code_send_failed": "Impossible d'envoyer le télégramme d'apprentissage au récepteur. Veuillez réessayer.",
         "device_added": "L'appareil a été ajouté.",
         "device_not_connected": "La passerelle USB RX11 n'est pas connectée.\n\nPour ajouter un appareil, le RX11 doit être accessible.\nVeuillez vérifier la connexion USB.",
+        "learning_in_progress": "Un apprentissage utilise déjà le RX11. Attendez qu'il se termine.",
         "index_serial_unavailable": "Impossible de lire le numéro de série de l'émetteur pour l'index attribué.",
         "no_device_learned": "Aucun appareil n'a été détecté.",
         "no_free_index": "Aucun index d'émetteur RX11 libre n'est disponible."
@@ -216,6 +221,7 @@
         "already_configured": "L'appareil est déjà configuré",
         "device_added": "L'appareil a été ajouté.",
         "device_not_connected": "La passerelle USB RX11 n'est pas connectée.\n\nPour ajouter un appareil, le RX11 doit être accessible.\nVeuillez vérifier la connexion USB.",
+        "learning_in_progress": "Un apprentissage utilise déjà le RX11. Attendez qu'il se termine.",
         "learning_cancelled": "Le mode d'apprentissage a été annulé.",
         "no_device_learned": "Aucun appareil n'a été détecté."
       },
@@ -658,7 +664,19 @@
       }
     }
   },
+  "exceptions": {
+    "country_not_configured": {
+      "message": "Le pays de Home Assistant n'est pas configuré. Définissez-le sous Paramètres → Système → Général avant d'activer Easywave ({frequency})."
+    },
+    "frequency_not_permitted": {
+      "message": "Ce matériel Easywave fonctionne sur {frequency}. Cela n'est pas autorisé dans la région Home Assistant configurée ({country})."
+    }
+  },
   "issues": {
+    "country_not_configured": {
+      "description": "Le matériel Easywave sur **{frequency}** ne peut pas être activé tant qu'un pays n'est pas configuré dans Home Assistant, afin de vérifier que la fréquence est autorisée dans votre région.\n\nDéfinissez le pays sous **Paramètres → Système → Général → Pays**, puis rechargez cette intégration (ou redémarrez Home Assistant).",
+      "title": "Easywave : configurer le pays de Home Assistant"
+    },
     "devices_migrated": {
       "description": "{count} appareil(s) Easywave ont été repris de l'ancien stockage JSON vers les sous-entrées de configuration.\n\nLes identifiants uniques des entités suivent maintenant le schéma basé sur le numéro de série de Home Assistant Core. Recréez les automatisations et les déclencheurs d'appareil.",
       "title": "Appareils Easywave migrés — recréez les automatisations"

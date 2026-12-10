@@ -3,7 +3,6 @@
 from typing import Any
 
 from easywave_home_control.codec import (
-    ButtonFunction,
     ButtonPushEvent,
     SensorLearnPayload,
     SensorTelegramEvent,
@@ -15,6 +14,7 @@ from .config_flow_learning import EasywaveDeviceFlowMixin
 from .const import (
     CONF_BUTTON_COUNT,
     CONF_COVER_MODE,
+    CONF_DETECTED_BUTTON_TYPE,
     CONF_ENTRY_TYPE,
     CONF_GROUPING_MODE,
     CONF_OPERATING_TYPE,
@@ -49,7 +49,9 @@ def _normalize_learned_transmitter(telegram: Any) -> dict[str, Any] | None:
     """Return learned transmitter data from a codec event."""
     if not isinstance(telegram, ButtonPushEvent):
         return None
-    if telegram.function == ButtonFunction.LOW_BATTERY:
+    # 0x80 is button A with should_ignore false. is_button_press rejects it,
+    # and also learn, delete, reset, and timer commands.
+    if not telegram.is_button_press:
         return None
     return {
         "serial": telegram.transmitter_serial,
@@ -302,6 +304,10 @@ class EasywaveDeviceAddFlowMixin(EasywaveDeviceFlowMixin):
                 CONF_GROUPING_MODE: self._grouping_mode,
                 CONF_SWITCH_MODE: self._switch_mode,
             }
+            if self._button_count == 1:
+                button_index = int(self._learned_device["button"])
+                if 0 <= button_index < 4:
+                    data[CONF_DETECTED_BUTTON_TYPE] = "ABCD"[button_index]
             if self._operating_type == "2":
                 data[CONF_USAGE_TYPE] = self._usage_type
             if self._cover_mode:
@@ -352,6 +358,11 @@ class EasywaveDeviceAddFlowMixin(EasywaveDeviceFlowMixin):
         """Confirm the learned neo sensor and create a subentry."""
         if self._learned_device is None:
             return self.async_abort(reason="no_device_learned")  # pragma: no cover
+
+        if not self._learned_device.get(
+            "measures_temperature"
+        ) and not self._learned_device.get("measures_humidity"):
+            return self.async_abort(reason="unsupported_sensor")
 
         serial_hex = self._learned_device["serial"].hex()
         unique_id = device_id_for_neo_sensor(serial_hex)

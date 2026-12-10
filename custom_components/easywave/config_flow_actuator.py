@@ -93,8 +93,11 @@ class EasywaveNeoActuatorSubentryFlowHandler(
         concurrent EWB_RCV / EW_RCV_EX blocks ``EWB_GET_FD_SERIAL`` and join.
         """
         self._learn_abort_reason = None
-        await coordinator.suspend_telegram_listener()
+        if not await coordinator.acquire_hardware():
+            self._learn_abort_reason = "learning_in_progress"
+            return None
         try:
+            await coordinator.suspend_telegram_listener()
             allocated = await coordinator.async_allocate_ewb_gateway()
             if allocated is None:
                 _LOGGER.error(
@@ -158,6 +161,7 @@ class EasywaveNeoActuatorSubentryFlowHandler(
             with contextlib.suppress(OSError, TimeoutError, ValueError):
                 await coordinator.async_restore_ewb_filters()
             coordinator.resume_telegram_listener()
+            coordinator.release_hardware()
 
     def _type_label(self, type_code: int) -> str:
         """Return a localized friendly type label for the confirm UI."""
@@ -206,13 +210,14 @@ class EasywaveNeoActuatorSubentryFlowHandler(
             # Rebuild NFILTER including the new gateway; exclusive IO while
             # the live telegram listener would otherwise hold EWB_RCV.
             coordinator = self._get_coordinator()
-            if coordinator is not None:
-                await coordinator.suspend_telegram_listener()
+            if coordinator is not None and await coordinator.acquire_hardware():
                 try:
+                    await coordinator.suspend_telegram_listener()
                     with contextlib.suppress(OSError, TimeoutError, ValueError):
                         await coordinator.async_restore_ewb_filters()
                 finally:
                     coordinator.resume_telegram_listener()
+                    coordinator.release_hardware()
             return result
 
         type_label = self._type_label(type_code)

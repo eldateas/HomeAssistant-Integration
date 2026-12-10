@@ -141,10 +141,11 @@ class EasywaveDeviceFlowMixin:
 
     def _get_coordinator(self) -> Any | None:
         """Return the gateway coordinator or None."""
-        entry = self._get_entry()
-        if entry.runtime_data is not None:
-            return entry.runtime_data.coordinator
-        return None
+        # Unset before setup and deleted on unload; reading it raises AttributeError.
+        runtime_data = getattr(self._get_entry(), "runtime_data", None)
+        if runtime_data is None:
+            return None
+        return runtime_data.coordinator
 
     def _get_bucket_subentry(self, subentry_type: str) -> Any | None:
         """Return the bucket subentry for a device type, if it exists."""
@@ -389,19 +390,27 @@ class EasywaveDeviceFlowMixin:
     async def _listen_for_telegram(
         self, coordinator: Any, *, accept_telegram: Any
     ) -> dict[str, Any] | None:
-        """Listen for a matching telegram with exclusive hardware access."""
-        await coordinator.suspend_telegram_listener()
+        """Listen on the receive the listener already holds.
+
+        A second receive request would supersede that one.
+        """
+        if not await coordinator.begin_learning():
+            self._learn_abort_reason = "learning_in_progress"
+            return None
         try:
             deadline = time.monotonic() + LEARNING_TIMEOUT
             while time.monotonic() < deadline:
                 remaining = deadline - time.monotonic()
-                telegram = await coordinator.transceiver.receive_telegram(
-                    timeout=remaining
-                )
+                telegram = await coordinator.wait_for_learning_telegram(remaining)
                 if telegram is None:
+                    if (
+                        not coordinator.transceiver.is_connected
+                        or coordinator.is_offline
+                    ):
+                        break
                     continue
                 if learned := accept_telegram(telegram):
                     return learned
         finally:
-            coordinator.resume_telegram_listener()
+            coordinator.end_learning()
         return None

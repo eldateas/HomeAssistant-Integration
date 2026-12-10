@@ -1,6 +1,7 @@
 {
   "config": {
     "abort": {
+      "country_not_configured": "Legen Sie das Land von Home Assistant unter Einstellungen → System → Allgemein fest, bevor Sie Easywave einrichten. Nur so lässt sich prüfen, ob der Betrieb auf {frequency} in Ihrer Region zulässig ist.",
       "frequency_not_permitted": "Dieses Gerät arbeitet auf {frequency}. Das ist in der konfigurierten Home-Assistant-Region ({country}) nicht zulässig.",
       "no_devices_found": "Keine seriellen Schnittstellen gefunden. Stellen Sie sicher, dass der RX11-USB-Transceiver eingesteckt und vom System erkannt wird."
     },
@@ -31,6 +32,7 @@
         "already_configured": "Gerät ist bereits konfiguriert",
         "device_added": "Das Gerät wurde erfolgreich hinzugefügt.",
         "device_not_connected": "Der RX11 USB Transceiver ist nicht verbunden.\n\nZum Hinzufügen eines neuen Geräts muss der RX11 erreichbar sein.\nBitte prüfen Sie die USB-Verbindung.",
+        "learning_in_progress": "Ein Einlernvorgang nutzt den RX11 bereits. Bitte warten, bis er beendet ist.",
         "index_serial_unavailable": "Die Funk-Seriennummer für den zugewiesenen Index konnte nicht gelesen werden.",
         "learning_cancelled": "Einlernmodus wurde abgebrochen.",
         "no_device_learned": "Es wurde kein Gerät erkannt.",
@@ -81,8 +83,10 @@
         "already_configured": "Gerät ist bereits konfiguriert",
         "device_added": "Das Gerät wurde erfolgreich hinzugefügt.",
         "device_not_connected": "Der RX11 USB Transceiver ist nicht verbunden.\n\nZum Hinzufügen eines neuen Geräts muss der RX11 erreichbar sein.\nBitte prüfen Sie die USB-Verbindung.",
+        "learning_in_progress": "Ein Einlernvorgang nutzt den RX11 bereits. Bitte warten, bis er beendet ist.",
         "learning_cancelled": "Einlernmodus wurde abgebrochen.",
-        "no_device_learned": "Es wurde kein Gerät erkannt."
+        "no_device_learned": "Es wurde kein Gerät erkannt.",
+        "unsupported_sensor": "Dieser Easywave-neo-Sensor meldet weder Temperatur noch Luftfeuchte und kann nicht hinzugefügt werden."
       },
       "entry_type": "",
       "initiate_flow": {
@@ -131,6 +135,7 @@
         "code_send_failed": "Das Einlern-Telegramm konnte nicht an den Empfänger gesendet werden. Bitte erneut versuchen.",
         "device_added": "Das Gerät wurde erfolgreich hinzugefügt.",
         "device_not_connected": "Der RX11 USB Transceiver ist nicht verbunden.\n\nZum Hinzufügen eines neuen Geräts muss der RX11 erreichbar sein.\nBitte prüfen Sie die USB-Verbindung.",
+        "learning_in_progress": "Ein Einlernvorgang nutzt den RX11 bereits. Bitte warten, bis er beendet ist.",
         "index_serial_unavailable": "Die Sender-Seriennummer für den zugewiesenen Index konnte nicht gelesen werden.",
         "no_device_learned": "Es wurde kein Gerät erkannt.",
         "no_free_index": "Es ist kein freier RX11-Senderindex verfügbar."
@@ -216,6 +221,7 @@
         "already_configured": "Gerät ist bereits konfiguriert",
         "device_added": "Das Gerät wurde erfolgreich hinzugefügt.",
         "device_not_connected": "Der RX11 USB Transceiver ist nicht verbunden.\n\nZum Hinzufügen eines neuen Geräts muss der RX11 erreichbar sein.\nBitte prüfen Sie die USB-Verbindung.",
+        "learning_in_progress": "Ein Einlernvorgang nutzt den RX11 bereits. Bitte warten, bis er beendet ist.",
         "learning_cancelled": "Einlernmodus wurde abgebrochen.",
         "no_device_learned": "Es wurde kein Gerät erkannt."
       },
@@ -658,7 +664,19 @@
       }
     }
   },
+  "exceptions": {
+    "country_not_configured": {
+      "message": "Das Land von Home Assistant ist nicht konfiguriert. Legen Sie es unter Einstellungen → System → Allgemein fest, bevor Easywave aktiviert wird ({frequency})."
+    },
+    "frequency_not_permitted": {
+      "message": "Diese Easywave-Hardware arbeitet auf {frequency}. Das ist in der konfigurierten Home-Assistant-Region ({country}) nicht zulässig."
+    }
+  },
   "issues": {
+    "country_not_configured": {
+      "title": "Easywave: Land in Home Assistant festlegen",
+      "description": "Easywave-Hardware auf **{frequency}** kann erst aktiviert werden, wenn in Home Assistant ein Land konfiguriert ist. Nur so lässt sich prüfen, ob die Frequenz in Ihrer Region zulässig ist.\n\nLegen Sie das Land unter **Einstellungen → System → Allgemein → Land** fest und laden Sie diese Integration neu (oder starten Sie Home Assistant neu)."
+    },
     "devices_migrated": {
       "title": "Easywave-Geräte migriert — Automationen neu anlegen",
       "description": "{count} Easywave-Gerät(e) wurden aus dem bisherigen JSON-Speicher in die Konfigurationseinträge übernommen.\n\nDie eindeutigen Entitäts-IDs folgen jetzt dem seriennummernbasierten Schema von Home Assistant Core. Bitte legen Sie Automationen und Geräteauslöser neu an."

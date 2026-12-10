@@ -3,6 +3,34 @@
 ## Unreleased
 
 ### Fixed
+- Learning waits on the receive the listener already holds, so a second
+  receive cannot supersede it. A disconnect wakes that wait instead of
+  holding the RX11 until the learn timeout. A second learning session is
+  rejected while the first one still has the stick.
+- A receive that returns nothing backs off while the stick still reports
+  connected, and marks the RX11 offline when it does not.
+- Setup confirmation checks the selected USB serial, so another RX11 on the
+  same port is not accepted.
+- Transmitter learning ignores low-battery and learn-control telegrams.
+- Target triggers follow area and group changes, and only entities that
+  support the selected trigger can fire it.
+- Setup waits until the RX11 connects, and refuses to enable the radio until
+  Home Assistant has a country. A missing country and a forbidden frequency
+  are separate repair issues. Changing the country reloads the integration.
+- Gateway connect and disconnect events come from the coordinator, including
+  when the gateway sensor is disabled. Reconnect polling stays active, and a
+  successful reconnect is logged. Reception starts only after entities have
+  restored their state.
+- A one-button transmitter keeps the learned button. A neo sensor without
+  temperature or humidity is rejected. USB discovery matches VID and PID only.
+  The device registry does not store the placeholder serial `unknown`.
+- Child devices share one entity base. Telegram dispatch and radio commands
+  live beside the coordinator. Unused receiver-kind and index helpers are gone.
+- Button, button-release and battery events keep firing after every entity
+  of a configured transmitter or neo sensor is disabled. The listener stays
+  open for configured transmitters, neo sensors and neo actuators. Battery
+  events come from the coordinator, so a restored warning is not emitted again
+  and a live reading is not emitted twice.
 - Device lookups use `async_get_device_by_identifier` with the config entry id.
   Device triggers read `config_entry_id`. The deprecated `async_get_device` and
   `config_entries` warnings stop. Behavior stays the same through Home Assistant

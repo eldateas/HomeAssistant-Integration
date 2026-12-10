@@ -21,6 +21,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from .const import (
     CONF_BUTTON_COUNT,
+    CONF_DETECTED_BUTTON_TYPE,
     CONF_ENTRY_TYPE,
     CONF_OPERATING_TYPE,
     CONF_SWITCH_MODE,
@@ -67,7 +68,7 @@ TRIGGER_SCHEMA = DEVICE_TRIGGER_BASE_SCHEMA.extend(
         vol.Required(CONF_TYPE): vol.In(
             _GATEWAY_TRIGGER_TYPES + _TRANSMITTER_TRIGGER_TYPES
         ),
-        vol.Optional(CONF_SUBTYPE): str,
+        vol.Required(CONF_SUBTYPE): str,
     }
 )
 
@@ -213,10 +214,16 @@ async def async_get_triggers(
         )
     else:
         button_count = min(int(device_data.get(CONF_BUTTON_COUNT, 4)), 4)
+        detected = device_data.get(CONF_DETECTED_BUTTON_TYPE)
+        buttons = _BUTTON_SUBTYPES[:button_count]
+        if button_count == 1 and isinstance(detected, str):
+            letter = detected.strip().lower()
+            if letter in _BUTTON_SUBTYPES:
+                buttons = (letter,)
         switch_mode = device_data.get(CONF_SWITCH_MODE, TRANSMITTER_SWITCH_IMPULSE)
         triggers.extend(
             _device_trigger(device_id, EVENT_TYPE_BUTTON_PRESS, button)
-            for button in _BUTTON_SUBTYPES[:button_count]
+            for button in buttons
         )
         if switch_mode == TRANSMITTER_SWITCH_IMPULSE:
             triggers.append(

@@ -1,4 +1,14 @@
-"""Base entities for the Easywave integration."""
+"""Base entities for Easywave child devices.
+
+Transmitters, neo sensors, EW receivers, and neo actuators share
+``EasywaveChildEntity``: unique id, device info, availability, and the
+one-shot area applied when the device registry entry appears. Each subclass
+registers with the coordinator for the telegrams it consumes. Receivers do
+not register; they only send.
+
+The radio serial is not copied into the device registry. The model string
+is the user-facing name of the learned device type.
+"""
 
 import asyncio
 import inspect
@@ -109,8 +119,15 @@ def _finalize_device_registry(
         device_registry.async_update_device(device.id, **updates)
 
 
-class EasywaveTransmitterEntity(Entity):
-    """Base entity for an Easywave transmitter."""
+class EasywaveChildEntity(Entity):
+    """Identity shared by every Easywave device under the RX11.
+
+    ``device_id`` is the config-subentry key (``transmitter_<serial>`` and
+    the same shape for sensors, receivers, and actuators). Home Assistant's
+    device-registry id is different; ``fire_device_event`` translates when
+    an automation needs it. ``available`` follows the transceiver, not the
+    last telegram.
+    """
 
     _attr_has_entity_name = True
     _attr_should_poll = False
@@ -121,22 +138,24 @@ class EasywaveTransmitterEntity(Entity):
         device: EasywaveDeviceEntry,
         unique_id_suffix: str,
     ) -> None:
-        """Initialize the transmitter entity."""
+        """Initialize the child device entity."""
         self._entry = entry
-        self._transmitter_serial: str = device.data[CONF_TRANSMITTER_SERIAL]
         self._device_id: str = device.device_id
         self._device_data = device.data
         self._device_title = device.title
-
         self._attr_unique_id = f"{device.device_id}_{unique_id_suffix}"
         self._attr_device_info = self._build_device_info(language=None)
+
+    def _device_model(self, language: str | None) -> str:
+        """Return the model string shown on the device."""
+        raise NotImplementedError
 
     def _build_device_info(self, language: str | None) -> DeviceInfo:
         """Build DeviceInfo without exposing the radio serial number."""
         return DeviceInfo(
             identifiers={(DOMAIN, self._device_id)},
             name=self._device_title,
-            model=transmitter_model(self._device_data, language),
+            model=self._device_model(language),
             **gateway_via_device(self._entry),
         )
 
@@ -145,9 +164,24 @@ class EasywaveTransmitterEntity(Entity):
         """Return the coordinator from the shared runtime data."""
         return self._entry.runtime_data.coordinator
 
+    @property
+    def device_id(self) -> str:
+        """Return the Easywave device id."""
+        return self._device_id
+
     @override
-    async def async_added_to_hass(self) -> None:
-        """Subscribe to coordinator updates and register for telegram dispatch."""
+    @property
+    def available(self) -> bool:
+        """Return if entity is available (transceiver connected)."""
+        return self._coordinator.transceiver.is_connected
+
+    async def _async_added_common(self) -> None:
+        """Publish device info in the current UI language, then follow the link.
+
+        The model is rebuilt on add because the language is not known in
+        ``__init__``. A pending area from the learn dialog is applied once,
+        and only when the registry entry has no area yet.
+        """
         self._attr_device_info = self._build_device_info(_hass_language(self.hass))
         await super().async_added_to_hass()
         _finalize_device_registry(
@@ -156,6 +190,29 @@ class EasywaveTransmitterEntity(Entity):
         self.async_on_remove(
             self._coordinator.async_add_listener(self.async_write_ha_state)
         )
+
+
+class EasywaveTransmitterEntity(EasywaveChildEntity):
+    """Base entity for an Easywave transmitter."""
+
+    def __init__(
+        self,
+        entry: EasywaveConfigEntry,
+        device: EasywaveDeviceEntry,
+        unique_id_suffix: str,
+    ) -> None:
+        """Initialize the transmitter entity."""
+        self._transmitter_serial: str = device.data[CONF_TRANSMITTER_SERIAL]
+        super().__init__(entry, device, unique_id_suffix)
+
+    def _device_model(self, language: str | None) -> str:
+        """Return the transmitter model."""
+        return transmitter_model(self._device_data, language)
+
+    @override
+    async def async_added_to_hass(self) -> None:
+        """Subscribe to coordinator updates and register for telegram dispatch."""
+        await self._async_added_common()
         coordinator = self._coordinator
         coordinator.register_transmitter_entities([self])
         self.async_on_remove(lambda: coordinator.unregister_transmitter_entity(self))
@@ -165,17 +222,6 @@ class EasywaveTransmitterEntity(Entity):
         """Return the transmitter serial for matching telegrams."""
         return self._transmitter_serial
 
-    @property
-    def device_id(self) -> str:
-        """Return the device id (used for device identifier lookup)."""
-        return self._device_id
-
-    @override
-    @property
-    def available(self) -> bool:
-        """Return if entity is available (transceiver connected)."""
-        return self._coordinator.transceiver.is_connected
-
     def handle_battery_status(self, is_low: bool) -> None:
         """Handle a battery status update from a PUSH telegram."""
 
@@ -183,11 +229,8 @@ class EasywaveTransmitterEntity(Entity):
         """Handle an incoming transmitter telegram."""
 
 
-class EasywaveNeoSensorEntity(Entity):
+class EasywaveNeoSensorEntity(EasywaveChildEntity):
     """Base entity for an Easywave neo sensor."""
-
-    _attr_has_entity_name = True
-    _attr_should_poll = False
 
     def __init__(
         self,
@@ -196,40 +239,17 @@ class EasywaveNeoSensorEntity(Entity):
         unique_id_suffix: str,
     ) -> None:
         """Initialize the neo sensor entity."""
-        self._entry = entry
         self._sensor_serial: str = device.data[CONF_SENSOR_SERIAL]
-        self._device_id: str = device.device_id
-        self._device_data = device.data
-        self._device_title = device.title
+        super().__init__(entry, device, unique_id_suffix)
 
-        self._attr_unique_id = f"{device.device_id}_{unique_id_suffix}"
-        self._attr_device_info = self._build_device_info(language=None)
-
-    def _build_device_info(self, language: str | None) -> DeviceInfo:
-        """Build DeviceInfo without exposing the radio serial number."""
-        return DeviceInfo(
-            identifiers={(DOMAIN, self._device_id)},
-            name=self._device_title,
-            model=neo_sensor_model(language),
-            **gateway_via_device(self._entry),
-        )
-
-    @property
-    def _coordinator(self) -> EasywaveCoordinator:
-        """Return the coordinator from the shared runtime data."""
-        return self._entry.runtime_data.coordinator
+    def _device_model(self, language: str | None) -> str:
+        """Return the neo sensor model."""
+        return neo_sensor_model(language)
 
     @override
     async def async_added_to_hass(self) -> None:
         """Subscribe to coordinator updates and register for telegram dispatch."""
-        self._attr_device_info = self._build_device_info(_hass_language(self.hass))
-        await super().async_added_to_hass()
-        _finalize_device_registry(
-            self.hass, self._device_id, self._entry.entry_id
-        )
-        self.async_on_remove(
-            self._coordinator.async_add_listener(self.async_write_ha_state)
-        )
+        await self._async_added_common()
         coordinator = self._coordinator
         coordinator.register_sensor_entities([self])
         self.async_on_remove(lambda: coordinator.unregister_sensor_entity(self))
@@ -239,22 +259,13 @@ class EasywaveNeoSensorEntity(Entity):
         """Return the sensor serial for matching telegrams."""
         return self._sensor_serial
 
-    @override
-    @property
-    def available(self) -> bool:
-        """Return if entity is available (transceiver connected)."""
-        return self._coordinator.transceiver.is_connected
-
     def handle_telegram(self, event: Any) -> None:
         """Handle an incoming neo sensor telegram."""
         raise NotImplementedError
 
 
-class EasywaveReceiverEntity(Entity):
+class EasywaveReceiverEntity(EasywaveChildEntity):
     """Base entity for an Easywave EW receiver (TX from Home Assistant)."""
-
-    _attr_has_entity_name = True
-    _attr_should_poll = False
 
     def __init__(
         self,
@@ -263,41 +274,18 @@ class EasywaveReceiverEntity(Entity):
         unique_id_suffix: str,
     ) -> None:
         """Initialize the receiver entity."""
-        self._entry = entry
         self._receiver_serial: str = device.data[CONF_RECEIVER_SERIAL]
         self._rx11_index: int = int(device.data[CONF_RX11_INDEX])
-        self._device_id: str = device.device_id
-        self._device_data = device.data
-        self._device_title = device.title
+        super().__init__(entry, device, unique_id_suffix)
 
-        self._attr_unique_id = f"{device.device_id}_{unique_id_suffix}"
-        self._attr_device_info = self._build_device_info(language=None)
-
-    def _build_device_info(self, language: str | None) -> DeviceInfo:
-        """Build DeviceInfo without exposing the radio serial number."""
-        return DeviceInfo(
-            identifiers={(DOMAIN, self._device_id)},
-            name=self._device_title,
-            model=receiver_model(self._device_data, language),
-            **gateway_via_device(self._entry),
-        )
-
-    @property
-    def _coordinator(self) -> EasywaveCoordinator:
-        """Return the coordinator from the shared runtime data."""
-        return self._entry.runtime_data.coordinator
+    def _device_model(self, language: str | None) -> str:
+        """Return the receiver model."""
+        return receiver_model(self._device_data, language)
 
     @override
     async def async_added_to_hass(self) -> None:
         """Subscribe to coordinator updates."""
-        self._attr_device_info = self._build_device_info(_hass_language(self.hass))
-        await super().async_added_to_hass()
-        _finalize_device_registry(
-            self.hass, self._device_id, self._entry.entry_id
-        )
-        self.async_on_remove(
-            self._coordinator.async_add_listener(self.async_write_ha_state)
-        )
+        await self._async_added_common()
 
     @property
     def receiver_serial(self) -> str:
@@ -308,17 +296,6 @@ class EasywaveReceiverEntity(Entity):
     def rx11_index(self) -> int:
         """Return the RX11 transmitter index used to send commands."""
         return self._rx11_index
-
-    @property
-    def device_id(self) -> str:
-        """Return the device id."""
-        return self._device_id
-
-    @override
-    @property
-    def available(self) -> bool:
-        """Return if entity is available (transceiver connected)."""
-        return self._coordinator.transceiver.is_connected
 
     async def async_send_button(self, button: int) -> bool:
         """Send an EW button command via the RX11 index serial."""
@@ -346,11 +323,8 @@ class EasywaveReceiverRestoreMixin(RestoreEntity):
         """Apply a previously published state on the platform entity."""
 
 
-class EasywaveNeoActuatorEntity(Entity):
+class EasywaveNeoActuatorEntity(EasywaveChildEntity):
     """Base entity for an Easywave neo bidirectional actuator."""
-
-    _attr_has_entity_name = True
-    _attr_should_poll = False
 
     def __init__(
         self,
@@ -361,48 +335,25 @@ class EasywaveNeoActuatorEntity(Entity):
         channel: int | None = None,
     ) -> None:
         """Initialize the neo actuator entity."""
-        self._entry = entry
         self._actuator_serial: str = device.data[CONF_ACTUATOR_SERIAL]
         self._gateway_serial: str = str(device.data.get("gateway_serial") or "")
         self._device_type_code: int = int(device.data[CONF_DEVICE_TYPE_CODE])
         self._ewneo_index: int = int(device.data.get("ewneo_index", 0))
         self._channel = channel
-        self._device_id: str = device.device_id
-        self._device_data = device.data
-        self._device_title = device.title
         self._parsed_state: Any = None
-
         suffix = unique_id_suffix
         if channel is not None:
             suffix = f"{unique_id_suffix}_ch{channel}"
-        self._attr_unique_id = f"{device.device_id}_{suffix}"
-        self._attr_device_info = self._build_device_info(language=None)
+        super().__init__(entry, device, suffix)
 
-    def _build_device_info(self, language: str | None) -> DeviceInfo:
-        """Build DeviceInfo without exposing the radio serial number."""
-        return DeviceInfo(
-            identifiers={(DOMAIN, self._device_id)},
-            name=self._device_title,
-            model=actuator_model(self._device_data, language),
-            **gateway_via_device(self._entry),
-        )
-
-    @property
-    def _coordinator(self) -> EasywaveCoordinator:
-        """Return the coordinator from the shared runtime data."""
-        return self._entry.runtime_data.coordinator
+    def _device_model(self, language: str | None) -> str:
+        """Return the actuator model."""
+        return actuator_model(self._device_data, language)
 
     @override
     async def async_added_to_hass(self) -> None:
         """Subscribe to coordinator updates and register for EWB dispatch."""
-        self._attr_device_info = self._build_device_info(_hass_language(self.hass))
-        await super().async_added_to_hass()
-        _finalize_device_registry(
-            self.hass, self._device_id, self._entry.entry_id
-        )
-        self.async_on_remove(
-            self._coordinator.async_add_listener(self.async_write_ha_state)
-        )
+        await self._async_added_common()
         coordinator = self._coordinator
         coordinator.register_actuator_entities([self])
         self.async_on_remove(lambda: coordinator.unregister_actuator_entity(self))
@@ -466,17 +417,6 @@ class EasywaveNeoActuatorEntity(Entity):
     def device_type_code(self) -> int:
         """Return the EWB device type code."""
         return self._device_type_code
-
-    @property
-    def device_id(self) -> str:
-        """Return the device id."""
-        return self._device_id
-
-    @override
-    @property
-    def available(self) -> bool:
-        """Return if entity is available (transceiver connected)."""
-        return self._coordinator.transceiver.is_connected
 
     def handle_state(self, state: Any, *, mode: int = 0) -> None:
         """Handle a parsed EWB state update."""

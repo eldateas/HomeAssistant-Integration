@@ -198,11 +198,14 @@ class EasywaveReceiverSubentryFlowHandler(
 
         if self._rx11_index is None or self._receiver_serial is None:
             # Exclusive IO: concurrent EWB_RCV / EW_RCV_EX blocks EW_GET_FD_SERIAL.
+            if not await coordinator.acquire_hardware():
+                return self.async_abort(reason="learning_in_progress")
             await coordinator.suspend_telegram_listener()
             try:
                 allocated = await coordinator.async_allocate_ew_gateway()
             finally:
                 coordinator.resume_telegram_listener()
+                coordinator.release_hardware()
             if allocated is None:
                 return self.async_abort(reason="no_free_index")
             index, serial = allocated
