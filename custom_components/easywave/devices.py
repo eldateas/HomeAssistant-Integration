@@ -1,5 +1,7 @@
 """Device helpers for Easywave hub config entries."""
 
+from __future__ import annotations
+
 from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any
 

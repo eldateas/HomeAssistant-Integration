@@ -10,6 +10,8 @@ The radio serial is not copied into the device registry. The model string
 is the user-facing name of the learned device type.
 """
 
+from __future__ import annotations
+
 import asyncio
 import inspect
 from dataclasses import dataclass

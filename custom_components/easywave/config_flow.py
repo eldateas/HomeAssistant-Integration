@@ -117,7 +117,7 @@ class EasywaveConfigFlow(ConfigFlow, domain=DOMAIN):
         )
         try:
             connected = await transceiver.connect()
-        except OSError, TimeoutError:
+        except (OSError, TimeoutError):
             connected = False
         except BaseException:
             with contextlib.suppress(OSError, TimeoutError):
@@ -125,7 +125,7 @@ class EasywaveConfigFlow(ConfigFlow, domain=DOMAIN):
             raise
         try:
             await transceiver.dispose()
-        except OSError, TimeoutError:
+        except (OSError, TimeoutError):
             return False
         return connected
 

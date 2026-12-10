@@ -307,7 +307,7 @@ class EasywaveDeviceFlowMixin:
 
         try:
             result = self._learn_task.result()
-        except OSError, TimeoutError, asyncio.CancelledError:
+        except (OSError, TimeoutError, asyncio.CancelledError):
             result = None
         finally:
             self._learn_task = None

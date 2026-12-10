@@ -1,5 +1,7 @@
 """Device registry helpers for the Easywave RX11 gateway."""
 
+from __future__ import annotations
+
 from typing import TYPE_CHECKING
 
 from homeassistant.core import HomeAssistant

@@ -11,6 +11,8 @@ gateway offline and wakes a learning wait instead of holding the lock for
 the full learn timeout.
 """
 
+from __future__ import annotations
+
 import asyncio
 import contextlib
 import logging
