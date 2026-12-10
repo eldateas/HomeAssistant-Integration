@@ -70,7 +70,7 @@ jobs:
           python-version: "3.13"
 
       - name: Install pytest
-        run: pip install pytest
+        run: pip install pytest "easywave-home-control==0.4.5"
 
       - name: Run Easywave unit tests
         run: python -m pytest tests/easywave -q --tb=short
