@@ -1,6 +1,17 @@
 # Easywave Integration Changelog
 
-## Unreleased
+## 0.9.0 — Silent neo actuators and sensors become unavailable
+
+### Added
+- A learned Easywave neo actuator is queried once every 15 minutes. The timer
+  is not registered when none is learned. A receiver that does not answer
+  becomes unavailable. A NOTIFY-STATE telegram or a successful manual command
+  makes it available again. The card stays locked while it is unavailable;
+  a service call still sends the command when the RX11 is connected.
+- An Easywave neo sensor becomes unavailable when twice the next-telegram
+  interval from its last measurement passes with no new telegram. One missed
+  interval is still available. A later measurement makes the sensor available
+  again. A dead RX11 does not count as a missing sensor.
 
 ### Fixed
 - Learning waits on the receive the listener already holds, so a second

@@ -60,6 +60,9 @@ class DataUpdateCoordinator:
     def async_set_updated_data(self, data: dict[str, object]) -> None:
         self.data = data
 
+    def async_update_listeners(self) -> None:
+        return None
+
     async def async_shutdown(self) -> None:
         return None
 
@@ -145,6 +148,34 @@ def ensure_homeassistant() -> None:
     coordinator.DataUpdateCoordinator = DataUpdateCoordinator
     coordinator.UpdateFailed = UpdateFailed
     helpers.update_coordinator = coordinator
+
+    event = _module("homeassistant.helpers.event")
+
+    def async_track_time_interval(hass, action, interval, **_kwargs):  # noqa: ANN001
+        tracked = getattr(hass, "tracked_intervals", None)
+        if isinstance(tracked, list):
+            tracked.append((action, interval))
+        return lambda: None
+
+    event.async_track_time_interval = async_track_time_interval
+
+    def async_call_later(hass, delay, action):  # noqa: ANN001
+        handle: dict[str, object] = {
+            "delay": delay,
+            "action": action,
+            "cancelled": False,
+        }
+
+        def _unsub() -> None:
+            handle["cancelled"] = True
+
+        called = getattr(hass, "called_later", None)
+        if isinstance(called, list):
+            called.append(handle)
+        return _unsub
+
+    event.async_call_later = async_call_later
+    helpers.event = event
 
     issue_registry = _module("homeassistant.helpers.issue_registry")
     if not hasattr(issue_registry, "IssueSeverity"):
@@ -353,6 +384,8 @@ class FakeHass:
         self.state = CoreState.running if running else CoreState.not_running
         self.device_registry = DeviceRegistry()
         self.fired: list[tuple[str, dict[str, object]]] = []
+        self.tracked_intervals: list[tuple[object, object]] = []
+        self.called_later: list[dict[str, object]] = []
         self.bus = SimpleNamespace(
             async_listen=lambda *_a, **_k: (lambda: None),
             async_fire=self._fire,

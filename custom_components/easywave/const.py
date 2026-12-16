@@ -394,6 +394,17 @@ EWB_LEARNING_TIMEOUT: Final = 180  # seconds (EWneo join)
 # 5s request timeout. Reachable devices return as soon as the telegram arrives.
 EWB_QUERY_STATE_TIMEOUT: Final = 2.0
 
+# Outage check for learned Easywave neo actuators. Every 15 minutes the
+# coordinator asks each receiver with one Query-State pass. The timer is not
+# registered when no neo actuator is learned. No answer marks that receiver
+# unavailable until a NOTIFY-STATE telegram or an answered command. The flag
+# is runtime state and is not written to the config entry.
+ACTUATOR_STATUS_INTERVAL: Final = timedelta(minutes=15)
+
+# A neo sensor measurement carries the latest interval until the next telegram.
+# One missed interval is normal. The sensor is unavailable after two.
+SENSOR_TIMEOUT_WINDOWS: Final = 2
+
 
 def normalize_serial_hex(serial: str | bytes) -> str:
     """Normalize a serial number to lowercase hex without separators."""

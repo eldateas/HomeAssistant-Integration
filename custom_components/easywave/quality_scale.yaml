@@ -3,7 +3,12 @@ rules:
   action-setup:
     status: exempt
     comment: Integration does not register custom actions.
-  appropriate-polling: done
+  appropriate-polling:
+    status: done
+    comment: >-
+      The RX11 reconnect poll stays at 30s. The 15-minute Query-State pass is
+      registered only when a neo actuator is learned. Neo sensors time out
+      after twice the next-telegram window from their own measurement.
   brands:
     status: done
     comment: >-

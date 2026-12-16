@@ -24,12 +24,16 @@ from easywave_home_control.codec import EwbRcvEvent, TransmitterBatteryTracker
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import CoreState, HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .const import (
+    ACTUATOR_STATUS_INTERVAL,
     CONF_ACTUATOR_SERIAL,
     CONF_DEVICE_TYPE_CODE,
     CONF_ENTRY_TYPE,
+    CONF_GATEWAY_SERIAL,
+    CONF_SENSOR_SERIAL,
     DEVICE_SCAN_INTERVAL,
     DOMAIN,
     ENTRY_TYPE_NEO_ACTUATOR,
@@ -38,6 +42,8 @@ from .const import (
     EVENT_EASYWAVE,
     EVENT_TYPE_GATEWAY_CONNECTED,
     EVENT_TYPE_GATEWAY_DISCONNECTED,
+    SENSOR_TIMEOUT_WINDOWS,
+    normalize_serial_hex,
 )
 from .coordinator_dispatch import EasywaveDispatchMixin, _serial_hex_matches
 from .coordinator_radio import EasywaveRadioMixin
@@ -102,9 +108,18 @@ class EasywaveCoordinator(
         self._listener_task: asyncio.Task[None] | None = None
         self._learning_lock = asyncio.Lock()
         self._learning_queue: asyncio.Queue[EwbRcvEvent | None] | None = None
-        self._device_query_done: set[str] = set()
-        self._device_query_jobs: list[Callable[[], Awaitable[None]]] = []
-        self._device_query_worker: asyncio.Task[None] | None = None
+        self._actuator_query_done: set[str] = set()
+        self._actuator_query_jobs: list[Callable[[], Awaitable[None]]] = []
+        self._actuator_query_worker: asyncio.Task[None] | None = None
+        # Normalized actuator serials that missed Query-State or a command.
+        # Absent means reachable. Cleared only by an answer, not by storage.
+        self._unreachable_actuators: set[str] = set()
+        self._actuator_status_cancel: Callable[[], None] | None = None
+        # Neo sensors stay reachable until twice their announced interval
+        # passes. Both maps are runtime only.
+        self._unreachable_sensors: set[str] = set()
+        self._sensor_intervals: dict[str, float] = {}
+        self._sensor_timeout_cancels: dict[str, Callable[[], None]] = {}
         self._batteries = TransmitterBatteryTracker()
         self._shutting_down = False
         self._ha_started = self.hass.state is CoreState.running
@@ -182,6 +197,7 @@ class EasywaveCoordinator(
         """
         self._telegram_reception_ready = True
         self.ensure_telegram_listener()
+        self._schedule_actuator_status()
 
     def _update_gateway_device(self) -> None:
         """Update the gateway device in the device registry."""
@@ -232,6 +248,8 @@ class EasywaveCoordinator(
         self._update_gateway_device()
         if self._has_telegram_listeners:
             self._start_telegram_listener()
+        if was_offline:
+            self._schedule_sensor_timeouts()
         self.async_set_updated_data(
             {
                 "is_connected": self.transceiver.is_connected,
@@ -270,7 +288,8 @@ class EasywaveCoordinator(
         )
         self.is_offline = True
         self._stop_telegram_listener()
-        self._cancel_device_state_queries()
+        self._cancel_actuator_queries()
+        self._cancel_sensor_timeouts()
         self.async_set_updated_data(
             {
                 "is_connected": False,
@@ -304,6 +323,7 @@ class EasywaveCoordinator(
                     await self.async_restore_ewb_filters()
                     if self._has_telegram_listeners:
                         self._start_telegram_listener()
+                    self._schedule_sensor_timeouts()
                     _LOGGER.info(
                         "[port=%s] Reconnected to RX11",
                         self.transceiver.device_path,
@@ -328,7 +348,8 @@ class EasywaveCoordinator(
                 )
                 self.is_offline = True
                 self._stop_telegram_listener()
-                self._cancel_device_state_queries()
+                self._cancel_actuator_queries()
+                self._cancel_sensor_timeouts()
                 self._sync_gateway_connection_events()
                 return {
                     "is_connected": False,
@@ -340,7 +361,8 @@ class EasywaveCoordinator(
             _LOGGER.warning("Error updating coordinator data: %s", err)
             self.is_offline = True
             self._stop_telegram_listener()
-            self._cancel_device_state_queries()
+            self._cancel_actuator_queries()
+            self._cancel_sensor_timeouts()
             self._sync_gateway_connection_events()
             raise UpdateFailed(f"Update failed: {err}") from err
         else:
@@ -353,6 +375,9 @@ class EasywaveCoordinator(
     async def async_shutdown(self) -> None:
         """Shutdown coordinator and disconnect transceiver."""
         self._shutting_down = True
+        self._cancel_actuator_status()
+        self._cancel_actuator_queries()
+        self._cancel_sensor_timeouts()
         try:
             task = self._stop_telegram_listener()
             if task is not None:
@@ -457,25 +482,328 @@ class EasywaveCoordinator(
         The device decides which modes to ask. Further entities of the same
         device are ignored until the link drops.
         """
-        if self.is_offline or device_id in self._device_query_done:
+        if self.is_offline or device_id in self._actuator_query_done:
             return
-        self._device_query_done.add(device_id)
-        self._device_query_jobs.append(query)
-        worker = self._device_query_worker
+        self._actuator_query_done.add(device_id)
+        self._actuator_query_jobs.append(query)
+        self._ensure_actuator_query_worker()
+
+    def _ensure_actuator_query_worker(self) -> None:
+        """Start the single Query-State worker when the queue has work."""
+        worker = self._actuator_query_worker
         if worker is not None and not worker.done():
             return
-        self._device_query_worker = self.config_entry.async_create_background_task(
+        self._actuator_query_worker = self.config_entry.async_create_background_task(
             self.hass,
-            self._run_device_state_queries(),
-            "easywave_device_state_queries",
+            self._run_actuator_queries(),
+            "easywave_actuator_queries",
         )
 
-    def _cancel_device_state_queries(self) -> None:
+    def _actuator_query_busy(self) -> bool:
+        """Return True while a Query-State job is queued or running."""
+        worker = self._actuator_query_worker
+        return bool(self._actuator_query_jobs) or (
+            worker is not None and not worker.done()
+        )
+
+    def _configured_neo_actuators(self) -> list[Any]:
+        """Return neo actuators that can be asked with Query-State.
+
+        A receiver without its gateway serial cannot be addressed. Classic
+        EW receivers are a different entry type and are not included.
+        """
+        actuators: list[Any] = []
+        for device in get_devices(self.config_entry):
+            data = device.data
+            if data.get(CONF_ENTRY_TYPE) != ENTRY_TYPE_NEO_ACTUATOR:
+                continue
+            if not data.get(CONF_ACTUATOR_SERIAL) or not data.get(CONF_GATEWAY_SERIAL):
+                continue
+            if data.get(CONF_DEVICE_TYPE_CODE) is None:
+                continue
+            actuators.append(device)
+        return actuators
+
+    def _actuator_query_modes(self, device_id: str) -> list[int]:
+        """Modes registered entities need, or mode 0 when none are loaded."""
+        modes: list[int] = []
+        seen: set[int] = set()
+        for entity in self.actuator_entities_for_device(device_id):
+            for mode in entity.startup_query_modes():
+                if mode not in seen:
+                    seen.add(mode)
+                    modes.append(mode)
+        return modes or [0]
+
+    def is_actuator_reachable(self, actuator_serial: str) -> bool:
+        """Return False after this receiver missed Query-State or a command."""
+        return (
+            normalize_serial_hex(actuator_serial) not in self._unreachable_actuators
+        )
+
+    def note_actuator_reachability(
+        self, actuator_serial: str, *, reachable: bool, reason: str
+    ) -> None:
+        """Remember a receiver answer and refresh entity availability.
+
+        Only this receiver's entities are written, and only when the flag
+        changes. A repeated NOTIFY-STATE does not refresh the rest of the
+        gateway.
+        """
+        serial = normalize_serial_hex(actuator_serial)
+        if not serial:
+            return
+        if reachable:
+            changed = serial in self._unreachable_actuators
+            self._unreachable_actuators.discard(serial)
+        else:
+            changed = serial not in self._unreachable_actuators
+            self._unreachable_actuators.add(serial)
+        if not changed:
+            return
+        if reachable:
+            _LOGGER.info(
+                "Easywave neo actuator …%s is available (%s)", serial[-8:], reason
+            )
+        else:
+            _LOGGER.warning(
+                "Easywave neo actuator …%s is unavailable (%s got no answer)",
+                serial[-8:],
+                reason,
+            )
+        self._refresh_actuator_entities(serial)
+
+    def _refresh_actuator_entities(self, actuator_serial: str) -> None:
+        """Refresh one receiver. Other devices do not share this flag."""
+        serial = normalize_serial_hex(actuator_serial)
+        for entity in list(self._actuator_entities):
+            if normalize_serial_hex(getattr(entity, "actuator_serial", "")) != serial:
+                continue
+            refresh = getattr(entity, "async_write_ha_state", None)
+            if refresh is not None:
+                refresh()
+
+    def _is_configured_neo_sensor(self, sensor_serial: str) -> bool:
+        """Return True when this serial belongs to a learned neo sensor."""
+        serial = normalize_serial_hex(sensor_serial)
+        for device in get_devices(self.config_entry):
+            if device.data.get(CONF_ENTRY_TYPE) != ENTRY_TYPE_NEO_SENSOR:
+                continue
+            configured = device.data.get(CONF_SENSOR_SERIAL)
+            if isinstance(configured, str) and normalize_serial_hex(configured) == serial:
+                return True
+        return False
+
+    def is_sensor_reachable(self, sensor_serial: str) -> bool:
+        """Return False after this sensor missed twice its next telegram."""
+        return normalize_serial_hex(sensor_serial) not in self._unreachable_sensors
+
+    def note_sensor_reachability(
+        self, sensor_serial: str, *, reachable: bool, reason: str
+    ) -> None:
+        """Remember a sensor answer and refresh only that sensor's entities."""
+        serial = normalize_serial_hex(sensor_serial)
+        if not serial:
+            return
+        if reachable:
+            changed = serial in self._unreachable_sensors
+            self._unreachable_sensors.discard(serial)
+        else:
+            changed = serial not in self._unreachable_sensors
+            self._unreachable_sensors.add(serial)
+        if not changed:
+            return
+        if reachable:
+            _LOGGER.info(
+                "Easywave neo sensor …%s is available (%s)", serial[-8:], reason
+            )
+        else:
+            _LOGGER.warning(
+                "Easywave neo sensor …%s is unavailable (%s)", serial[-8:], reason
+            )
+        self._refresh_sensor_entities(serial)
+
+    def _refresh_sensor_entities(self, sensor_serial: str) -> None:
+        """Refresh one neo sensor. Other devices do not share this flag."""
+        serial = normalize_serial_hex(sensor_serial)
+        for entity in list(self._sensor_entities):
+            if normalize_serial_hex(getattr(entity, "sensor_serial", "")) != serial:
+                continue
+            refresh = getattr(entity, "async_write_ha_state", None)
+            if refresh is not None:
+                refresh()
+
+    def note_sensor_measurement(self, sensor_serial: str | bytes, max_interval: Any) -> None:
+        """Restart one sensor's timeout from its announced next telegram.
+
+        Unknown serials are ignored. An interval of zero does not replace
+        one the sensor already announced. The timeout is twice that interval,
+        so one missed telegram leaves the sensor available.
+        """
+        serial = normalize_serial_hex(sensor_serial)
+        if not serial or not self._is_configured_neo_sensor(serial):
+            return
+        interval = float(getattr(max_interval, "total_seconds", 0) or 0)
+        if interval > 0:
+            self._sensor_intervals[serial] = interval
+        interval = self._sensor_intervals.get(serial, 0)
+        if interval > 0 and not self._shutting_down:
+            self._schedule_sensor_timeout(serial, interval * SENSOR_TIMEOUT_WINDOWS)
+        self.note_sensor_reachability(serial, reachable=True, reason="measurement")
+
+    def _schedule_sensor_timeout(self, serial: str, timeout: float) -> None:
+        """Replace this sensor's timeout. ``timeout`` is already doubled."""
+        cancel = self._sensor_timeout_cancels.pop(serial, None)
+        if cancel is not None:
+            cancel()
+        if timeout <= 0 or self._shutting_down:
+            return
+
+        @callback
+        def _expired(_now: Any) -> None:
+            self._sensor_timeout_cancels.pop(serial, None)
+            if self._shutting_down or not self._is_configured_neo_sensor(serial):
+                return
+            if self.is_offline:
+                interval = self._sensor_intervals.get(serial, 0)
+                if interval > 0:
+                    self._schedule_sensor_timeout(
+                        serial, interval * SENSOR_TIMEOUT_WINDOWS
+                    )
+                return
+            self.note_sensor_reachability(
+                serial, reachable=False, reason="next telegram overdue"
+            )
+
+        self._sensor_timeout_cancels[serial] = async_call_later(
+            self.hass, timeout, _expired
+        )
+
+    def _cancel_sensor_timeouts(self) -> None:
+        """Drop pending sensor timeouts without forgetting their intervals.
+
+        A dead RX11 is not a missing sensor. Reconnect schedules the timeouts
+        again from that moment.
+        """
+        cancels = list(self._sensor_timeout_cancels.values())
+        self._sensor_timeout_cancels.clear()
+        for cancel in cancels:
+            cancel()
+
+    def _schedule_sensor_timeouts(self) -> None:
+        """Give every heard sensor a fresh double interval after reconnect."""
+        if self._shutting_down or self.is_offline:
+            return
+        for serial, interval in list(self._sensor_intervals.items()):
+            if interval > 0 and self._is_configured_neo_sensor(serial):
+                self._schedule_sensor_timeout(
+                    serial, interval * SENSOR_TIMEOUT_WINDOWS
+                )
+
+    async def async_query_actuator_device(
+        self, device_id: str, *, modes: list[int] | None = None
+    ) -> None:
+        """Query one neo actuator and record if it answered.
+
+        ``modes`` limits the pass. The startup query omits it and asks every
+        mode the entities need. The 15-minute check passes one mode: that
+        answer is enough to detect an outage. The first miss marks the
+        receiver unavailable and stops. A dropped gateway link is not an
+        actuator failure.
+        """
+        device = next(
+            (
+                item
+                for item in self._configured_neo_actuators()
+                if item.device_id == device_id
+            ),
+            None,
+        )
+        if device is None or self.is_offline:
+            return
+        data = device.data
+        serial = str(data[CONF_ACTUATOR_SERIAL])
+        selected = self._actuator_query_modes(device_id) if modes is None else modes
+        if not selected:
+            return
+        for mode in selected:
+            if self.is_offline:
+                return
+            answered = await self.async_query_actuator_state(
+                gateway_serial=str(data[CONF_GATEWAY_SERIAL]),
+                actuator_serial=serial,
+                device_type_code=int(data[CONF_DEVICE_TYPE_CODE]),
+                mode=mode,
+            )
+            if self.is_offline:
+                return
+            if not answered:
+                self.note_actuator_reachability(
+                    serial, reachable=False, reason="EWB_QUERY_STATE"
+                )
+                return
+        self.note_actuator_reachability(
+            serial, reachable=True, reason="EWB_QUERY_STATE"
+        )
+
+    def _schedule_actuator_status(self) -> None:
+        """Schedule one Query-State pass every 15 minutes.
+
+        Registered only when a neo actuator is learned. Sensors, transmitters
+        and classic receivers do not get this timer. The first pass is the
+        startup query each entity already submits.
+        """
+        if self._shutting_down or self._actuator_status_cancel is not None:
+            return
+        if not self._configured_neo_actuators():
+            return
+        self._actuator_status_cancel = async_track_time_interval(
+            self.hass,
+            self._run_actuator_status,
+            ACTUATOR_STATUS_INTERVAL,
+            name="easywave_actuator_status",
+        )
+        self.config_entry.async_on_unload(self._cancel_actuator_status)
+
+    def _cancel_actuator_status(self) -> None:
+        """Cancel the 15-minute check. Safe to call more than once."""
+        cancel = self._actuator_status_cancel
+        self._actuator_status_cancel = None
+        if cancel is not None:
+            cancel()
+
+    def _enqueue_actuator_query(
+        self, device_id: str, *, modes: list[int] | None = None
+    ) -> None:
+        """Queue one actuator for the shared Query-State worker."""
+
+        async def _query() -> None:
+            await self.async_query_actuator_device(device_id, modes=modes)
+
+        self._actuator_query_jobs.append(_query)
+        self._ensure_actuator_query_worker()
+
+    async def _run_actuator_status(self, _now: Any) -> None:
+        """Ask every configured neo actuator once, with one mode each.
+
+        One answer shows the receiver is on the air. Channel state still
+        arrives through NOTIFY-STATE and the startup query. Learning may
+        hold the stick when the timer fires; the worker runs the jobs after
+        the learn lock is released. A check that arrives while a query is
+        already running is skipped.
+        """
+        if self._shutting_down or self.is_offline or self._actuator_query_busy():
+            return
+        for device in self._configured_neo_actuators():
+            query_modes = self._actuator_query_modes(device.device_id)[:1]
+            self._enqueue_actuator_query(device.device_id, modes=query_modes)
+
+    def _cancel_actuator_queries(self) -> None:
         """Drop queued device queries so the next connect can ask again."""
-        self._device_query_done.clear()
-        self._device_query_jobs.clear()
-        task = self._device_query_worker
-        self._device_query_worker = None
+        self._actuator_query_done.clear()
+        self._actuator_query_jobs.clear()
+        task = self._actuator_query_worker
+        self._actuator_query_worker = None
         if task is not None and not task.done():
             task.cancel()
 
@@ -543,33 +871,33 @@ class EasywaveCoordinator(
         """
         self._offer_learning_telegram(None)
 
-    async def _run_device_state_queries(self) -> None:
-        """Run startup state queries while the receive is suspended.
+    async def _run_actuator_queries(self) -> None:
+        """Run queued Query-State jobs while the receive is suspended.
 
         ``EWB_QUERY_STATE`` cannot sit beside an open ``EWB_RCV``. Queries
         wait while learning holds the lock, because suspending the listener
-        would cancel the learn receive. The listener is resumed only when
+        would cancel the learn receive. The wait is inside ``try`` so the
+        queue is started again afterwards. Leaving it before ``try`` dropped
+        the jobs until the next reconnect. The listener is resumed only when
         the queue is empty and the link is still up.
         """
-        if self.is_learning_busy():
-            await asyncio.sleep(1)
-            return
-        await self.suspend_telegram_listener()
         try:
-            while self._device_query_jobs and not self.is_offline:
-                query = self._device_query_jobs.pop(0)
+            if self.is_learning_busy():
+                await asyncio.sleep(1)
+                return
+            await self.suspend_telegram_listener()
+            while self._actuator_query_jobs and not self.is_offline:
+                query = self._actuator_query_jobs.pop(0)
                 await query()
         finally:
-            self._device_query_worker = None
-            if not self.is_offline and self._device_query_jobs:
-                self._device_query_worker = (
-                    self.config_entry.async_create_background_task(
-                        self.hass,
-                        self._run_device_state_queries(),
-                        "easywave_device_state_queries",
-                    )
-                )
-            elif not self.is_offline:
+            self._actuator_query_worker = None
+            if (
+                not self._shutting_down
+                and not self.is_offline
+                and self._actuator_query_jobs
+            ):
+                self._ensure_actuator_query_worker()
+            elif not self.is_offline and not self._shutting_down:
                 self.resume_telegram_listener()
 
     def register_actuator_entities(self, entities: list[Any]) -> None:

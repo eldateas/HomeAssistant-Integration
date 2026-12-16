@@ -128,7 +128,8 @@ class EasywaveChildEntity(Entity):
     the same shape for sensors, receivers, and actuators). Home Assistant's
     device-registry id is different; ``fire_device_event`` translates when
     an automation needs it. ``available`` follows the transceiver, not the
-    last telegram.
+    last telegram. Neo actuators also follow whether that receiver answered.
+    Neo sensors also follow the next-telegram window from the measurement.
     """
 
     _attr_has_entity_name = True
@@ -261,6 +262,14 @@ class EasywaveNeoSensorEntity(EasywaveChildEntity):
         """Return the sensor serial for matching telegrams."""
         return self._sensor_serial
 
+    @override
+    @property
+    def available(self) -> bool:
+        """Gateway link is up and this sensor sent a measurement in time."""
+        return super().available() and self._coordinator.is_sensor_reachable(
+            self._sensor_serial
+        )
+
     def handle_telegram(self, event: Any) -> None:
         """Handle an incoming neo sensor telegram."""
         raise NotImplementedError
@@ -364,6 +373,14 @@ class EasywaveNeoActuatorEntity(EasywaveChildEntity):
         )
         self._maybe_query_device_state()
 
+    @override
+    @property
+    def available(self) -> bool:
+        """Gateway link is up and this actuator answered the last check."""
+        return super().available() and self._coordinator.is_actuator_reachable(
+            self._actuator_serial
+        )
+
     def startup_query_modes(self) -> tuple[int, ...]:
         """EWB modes this entity needs when the device asks for its state.
 
@@ -389,26 +406,7 @@ class EasywaveNeoActuatorEntity(EasywaveChildEntity):
             ):
                 break
             await asyncio.sleep(0)
-        modes: list[int] = []
-        seen: set[int] = set()
-        for entity in self._coordinator.actuator_entities_for_device(self._device_id):
-            for mode in entity.startup_query_modes():
-                if mode not in seen:
-                    seen.add(mode)
-                    modes.append(mode)
-        for mode in modes:
-            if self._coordinator.is_offline:
-                return
-            answered = await self._coordinator.async_query_actuator_state(
-                gateway_serial=self._gateway_serial,
-                actuator_serial=self._actuator_serial,
-                device_type_code=self._device_type_code,
-                mode=mode,
-            )
-            if not answered:
-                # The actuator is unreachable. Further channel modes would each
-                # wait out another radio timeout.
-                return
+        await self._coordinator.async_query_actuator_device(self._device_id)
 
     @property
     def actuator_serial(self) -> str:

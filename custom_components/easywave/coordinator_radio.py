@@ -127,6 +127,11 @@ class EasywaveRadioMixin:
             return int(mode) == 0
         return True
 
+    def note_actuator_reachability(
+        self, actuator_serial: str, *, reachable: bool, reason: str
+    ) -> None:
+        """Record whether an actuator answered. The coordinator overrides this."""
+
     def _apply_actuator_state(
         self, actuator_serial: str, state: Any, mode: int
     ) -> None:
@@ -166,6 +171,13 @@ class EasywaveRadioMixin:
         )
         if state is not None:
             self._apply_actuator_state(actuator_serial, state, mode)
+            self.note_actuator_reachability(
+                actuator_serial, reachable=True, reason="EWB_CHANGE_STATE"
+            )
+        else:
+            self.note_actuator_reachability(
+                actuator_serial, reachable=False, reason="EWB_CHANGE_STATE"
+            )
         return state
 
     async def async_restore_ewb_filters(self) -> None:

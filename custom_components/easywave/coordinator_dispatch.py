@@ -203,6 +203,10 @@ class EasywaveDispatchMixin:
             if _serial_hex_matches(event.sensor_serial, entity.sensor_serial):
                 entity.handle_telegram(event)
                 matched = True
+        if device_id is not None:
+            # Learned sensors only. max_interval is the next-telegram interval.
+            # Disabled entities still schedule that timeout.
+            self.note_sensor_measurement(event.sensor_serial, payload.max_interval)
         if not matched and device_id is None:
             _LOGGER.debug(
                 "Received EWneo measurement from unknown sensor %s",
@@ -225,6 +229,11 @@ class EasywaveDispatchMixin:
             entity.handle_state(event.state, mode=event.mode)
             matched = True
         if matched:
+            # Spontaneous TM_IT_EWBIDI_STATE (NOTIFY-STATE). The receiver is
+            # on the air again even when the last Query-State timed out.
+            self.note_actuator_reachability(
+                serial_hex, reachable=True, reason="NOTIFY-STATE"
+            )
             _LOGGER.debug(
                 "Dispatched EWB state …%s mode=%s → %s",
                 serial_hex[-8:],
